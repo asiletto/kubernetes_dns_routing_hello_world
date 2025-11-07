@@ -1,0 +1,71 @@
+---
+# Let's Encrypt Staging Issuer (per testing)
+# Usa questo per testare la configurazione senza rischiare rate limits
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-staging
+spec:
+  acme:
+    # Server staging di Let's Encrypt (certificati non trusted ma nessun rate limit)
+    server: https://acme-staging-v02.api.letsencrypt.org/directory
+
+    # Email per notifiche di scadenza certificati
+    email: your-email@example.com  # CAMBIA QUESTO CON LA TUA EMAIL
+
+    # Secret dove cert-manager salva la chiave privata dell'account ACME
+    privateKeySecretRef:
+      name: letsencrypt-staging
+
+    # Configurazione DNS-01 challenge con Cloudflare
+    solvers:
+    - dns01:
+        cloudflare:
+          # Email account Cloudflare (opzionale con API token)
+          # email: your-cloudflare-email@example.com
+
+          # Riferimento al secret contenente l'API token
+          apiTokenSecretRef:
+            name: cloudflare-api-token
+            key: api-token
+
+      # Selettore per applicare questo solver solo ai domini specificati
+      selector:
+        dnsZones:
+        - "300510300.xyz"
+
+---
+# Let's Encrypt Production Issuer
+# Usa questo solo dopo aver testato con staging
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-prod
+spec:
+  acme:
+    # Server production di Let's Encrypt (certificati trusted)
+    server: https://acme-v02.api.letsencrypt.org/directory
+
+    # Email per notifiche di scadenza certificati
+    email: alessandro.siletto@gmail.com  # CAMBIA QUESTO CON LA TUA EMAIL
+
+    # Secret dove cert-manager salva la chiave privata dell'account ACME
+    privateKeySecretRef:
+      name: letsencrypt-prod
+
+    # Configurazione DNS-01 challenge con Cloudflare
+    solvers:
+    - dns01:
+        cloudflare:
+          # Email account Cloudflare (opzionale con API token)
+          # email: your-cloudflare-email@example.com
+
+          # Riferimento al secret contenente l'API token
+          apiTokenSecretRef:
+            name: cloudflare-api-token
+            key: api-token
+
+      # Selettore per applicare questo solver solo ai domini specificati
+      selector:
+        dnsZones:
+        - "300510300.xyz"

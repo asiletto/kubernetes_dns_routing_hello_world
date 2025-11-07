@@ -1,6 +1,6 @@
 # Kubernetes Ingress Hello World
 
-Progetto dimostrativo per configurare routing basato su DNS tramite Kubernetes Ingress Controller con k3s.
+Progetto dimostrativo per configurare routing basato su DNS tramite Kubernetes Ingress Controller con k3s, con supporto HTTPS tramite Let's Encrypt.
 
 ## Indice
 
@@ -8,6 +8,7 @@ Progetto dimostrativo per configurare routing basato su DNS tramite Kubernetes I
 - [Componenti Dettagliati](#componenti-dettagliati)
 - [Diagramma Architetturale](#diagramma-architetturale)
 - [Quick Start con k3s](#quick-start-con-k3s)
+- [Configurazione HTTPS](#configurazione-https)
 - [Struttura File](#struttura-file)
 - [Deploy Manuale Dettagliato](#deploy-manuale-dettagliato)
 - [Testing](#testing)
@@ -18,10 +19,10 @@ Progetto dimostrativo per configurare routing basato su DNS tramite Kubernetes I
 
 ## Architettura
 
-Questo progetto implementa un sistema di routing HTTP basato su hostname utilizzando Kubernetes Ingress. Due applicazioni web statiche vengono servite da pod nginx diversi, accessibili tramite hostname differenti:
+Questo progetto implementa un sistema di routing HTTP/HTTPS basato su hostname utilizzando Kubernetes Ingress. Due applicazioni web statiche vengono servite da pod nginx diversi, accessibili tramite hostname differenti:
 
-- **`http://test-nginx.300510300.xyz/`** → HELLOWORLD1 (pagina HTML con sfondo rosso)
-- **`http://test-nginx-another.300510300.xyz/`** → HELLOWORLD2 (pagina HTML con sfondo blu)
+- **`https://test-nginx.300510300.xyz/`** → HELLOWORLD1 (pagina HTML con sfondo rosso)
+- **`https://test-nginx-another.300510300.xyz/`** → HELLOWORLD2 (pagina HTML con sfondo blu)
 
 ### Obiettivi del Progetto
 
@@ -29,6 +30,7 @@ Questo progetto implementa un sistema di routing HTTP basato su hostname utilizz
 2. Implementare una soluzione portabile tra k3s, minikube e cluster di produzione
 3. Utilizzare il pattern ConfigMap per iniettare contenuto HTML nei pod nginx
 4. Configurare LoadBalancer con ServiceLB nativo di k3s (alternativa a MetalLB)
+5. Configurare HTTPS con certificati Let's Encrypt tramite cert-manager e DNS-01 challenge
 
 ---
 
@@ -394,11 +396,40 @@ curl http://test-nginx-another.300510300.xyz/
 ./test.sh
 ```
 
-### Passo 5: Accesso da Browser
+### Passo 5: Accesso da Browser (HTTP)
 
 Apri il browser e naviga a:
 - http://test-nginx.300510300.xyz/ → Dovresti vedere una pagina con sfondo rosso e "HELLOWORLD1"
 - http://test-nginx-another.300510300.xyz/ → Dovresti vedere una pagina con sfondo blu e "HELLOWORLD2"
+
+## Configurazione HTTPS
+
+Questo progetto supporta HTTPS con certificati trusted da Let's Encrypt utilizzando cert-manager e DNS-01 challenge via Cloudflare.
+
+### Quick Start HTTPS
+
+```bash
+
+# Configura variabili
+export CLOUDFLARE_API_TOKEN="your_cloudflare_api_token"
+export LETSENCRYPT_EMAIL="your-email@example.com"
+
+# 2. Deploy completo con HTTPS
+./deploy-https.sh
+
+# 3. Monitora emissione certificato (1-2 minuti)
+sudo k3s kubectl get certificate --watch
+
+# 4. Testa HTTPS
+./test-https.sh
+```
+
+### Perché DNS-01 Challenge?
+
+Il progetto usa DNS-01 invece di HTTP-01 perché:
+- L'IP 192.168.1.100 non è pubblicamente accessibile da internet
+- DNS-01 permette di ottenere certificati trusted anche per IP privati
+- Funziona creando record TXT in Cloudflare che Let's Encrypt verifica
 
 ---
 
@@ -406,6 +437,7 @@ Apri il browser e naviga a:
 
 ```
 01_kubernetes_ingress/
+# Manifest Kubernetes
 ├── nginx-ingress-controller.yaml  # NGINX Ingress Controller (namespace: ingress-nginx)
 ├── configmap-html-red.yaml         # ConfigMap con HTML sfondo rosso
 ├── configmap-html-blue.yaml        # ConfigMap con HTML sfondo blu
@@ -413,11 +445,22 @@ Apri il browser e naviga a:
 ├── deployment-nginx-blue.yaml      # Deployment 2 repliche nginx-blue
 ├── service-nginx-red.yaml          # Service ClusterIP per nginx-red
 ├── service-nginx-blue.yaml         # Service ClusterIP per nginx-blue
-├── ingress.yaml                    # Regole Ingress con host-based routing
-├── deploy.sh                       # Script deploy automatico
-├── test.sh                         # Script di test completo
+├── ingress.yaml                    # Regole Ingress con host-based routing + TLS
+
+# Configurazione HTTPS/TLS
+├── install-cert-manager.sh         # Script installazione cert-manager
+├── letsencrypt-cloudflare-issuer.yaml # ClusterIssuer Let's Encrypt con DNS-01
+
+# Script deployment e testing
+├── deploy.sh                       # Script deploy HTTP
+├── deploy-https.sh                 # Script deploy HTTPS completo
+├── test.sh                         # Test HTTP endpoints
+├── test-https.sh                   # Test HTTPS endpoints
 ├── cleanup.sh                      # Script di cleanup risorse
-└── README.md                       # Questa documentazione
+
+# Documentazione
+├── README.md                       # Questa documentazione
+└── CLAUDE.md                       # Istruzioni per Claude Code AI
 ```
 
 ---
@@ -528,62 +571,56 @@ Rules:
                                     /   nginx-blue:80
 ```
 
-### Step 7: Test End-to-End
+### Test Automatico HTTPS
+
+Lo script `test-https.sh` verifica il funzionamento completo di HTTPS:
 
 ```bash
-# Test red endpoint
-curl -s -H "Host: test-nginx.300510300.xyz" http://192.168.1.100/ | grep HELLOWORLD
-
-# Test blue endpoint
-curl -s -H "Host: test-nginx-another.300510300.xyz" http://192.168.1.100/ | grep HELLOWORLD
-```
-
-Dovresti vedere "HELLOWORLD1" e "HELLOWORLD2" rispettivamente.
-
----
-
-## Testing
-
-### Test Automatico
-
-Lo script `test.sh` esegue 4 test:
-
-```bash
-./test.sh
+./test-https.sh
 ```
 
 **Test eseguiti:**
-1. Test red endpoint con Host header
-2. Test blue endpoint con Host header
-3. Test red endpoint via DNS (se configurato)
-4. Test blue endpoint via DNS (se configurato)
+1. Verifica certificato emesso e valido
+2. Test HTTPS red endpoint
+3. Test HTTPS blue endpoint
+4. Verifica redirect HTTP → HTTPS
+5. Test con DNS (se configurato)
 
 ### Test Manuali Dettagliati
 
-**1. Test con curl (Host header):**
+** Test HTTPS con curl:**
 ```bash
-# Red endpoint
-curl -v -H "Host: test-nginx.300510300.xyz" http://192.168.1.100/
+# Con certificati production (no -k necessario)
+curl -v https://test-nginx.300510300.xyz/
+curl -v https://test-nginx-another.300510300.xyz/
 
-# Blue endpoint
-curl -v -H "Host: test-nginx-another.300510300.xyz" http://192.168.1.100/
+# Verifica redirect HTTP → HTTPS
+curl -I http://test-nginx.300510300.xyz/
+# Dovresti vedere: HTTP/1.1 308 Permanent Redirect
 ```
 
-**2. Test con curl (DNS):**
+**3. Verifica certificato con OpenSSL:**
 ```bash
-curl -v http://test-nginx.300510300.xyz/
-curl -v http://test-nginx-another.300510300.xyz/
+echo | openssl s_client -servername test-nginx.300510300.xyz \
+  -connect test-nginx.300510300.xyz:443 2>/dev/null | \
+  openssl x509 -noout -issuer -subject -dates
+
+# Output atteso:
+# issuer=C = US, O = Let's Encrypt, CN = R12
+# subject=CN = test-nginx.300510300.xyz
+# notBefore=...
+# notAfter=...
 ```
 
-**3. Test Load Balancing:**
+**4. Test Load Balancing:**
 ```bash
 # Ripeti richiesta 10 volte e controlla quale pod risponde
 for i in {1..10}; do
-  curl -s -H "Host: test-nginx.300510300.xyz" http://192.168.1.100/ | grep HELLOWORLD
+  curl -s https://test-nginx.300510300.xyz/ | grep HELLOWORLD
 done
 ```
 
-**4. Test da interno cluster:**
+**5. Test da interno cluster:**
 ```bash
 # Crea pod temporaneo per test
 sudo k3s kubectl run test-pod --image=curlimages/curl:latest --rm -it --restart=Never -- sh
@@ -593,12 +630,26 @@ curl http://nginx-red.default.svc.cluster.local/
 curl http://nginx-blue.default.svc.cluster.local/
 ```
 
-**5. Verifica logs Ingress Controller:**
+**6. Verifica logs:**
 ```bash
+# Logs Ingress Controller
 sudo k3s kubectl logs -n ingress-nginx -l app.kubernetes.io/component=controller --tail=50
+
+# Logs cert-manager
+sudo k3s kubectl logs -n cert-manager -l app=cert-manager --tail=50
 ```
 
-Dovresti vedere log delle richieste HTTP ricevute.
+**7. Verifica stato certificati:**
+```bash
+# Stato certificato
+sudo k3s kubectl get certificate
+
+# Dettagli certificato
+sudo k3s kubectl describe certificate helloworld-tls-cert
+
+# Verifica Secret TLS
+sudo k3s kubectl get secret helloworld-tls-cert
+```
 
 ---
 
@@ -613,17 +664,12 @@ Questi manifest sono progettati per massima portabilità.
 - Lightweight (consuma meno risorse di Kubernetes completo)
 - Ideale per edge computing, IoT, sviluppo locale
 
-**Comando deploy:**
-```bash
-./deploy.sh
-```
 
 ### Cluster Talon/Produzione
 
 **Differenze:**
 - Installare NGINX Ingress via Helm (versioning migliore)
 - Configurare MetalLB per bare-metal o usare LoadBalancer cloud
-- Aggiungere TLS/certificati
 - Configurare monitoring (Prometheus/Grafana)
 
 ---

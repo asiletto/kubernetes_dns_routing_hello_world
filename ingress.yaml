@@ -5,8 +5,21 @@ metadata:
   namespace: default
   annotations:
     nginx.ingress.kubernetes.io/rewrite-target: /
+    # Usa letsencrypt-staging per testing, poi cambia a letsencrypt-prod
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    # Reindirizza automaticamente HTTP a HTTPS
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    # Force HTTPS
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
 spec:
   ingressClassName: nginx
+  # Configurazione TLS
+  tls:
+  - hosts:
+    - test-nginx.300510300.xyz
+    - test-nginx-another.300510300.xyz
+    # cert-manager creerà automaticamente questo Secret con il certificato Let's Encrypt
+    secretName: helloworld-tls-cert
   rules:
   - host: test-nginx.300510300.xyz
     http:
